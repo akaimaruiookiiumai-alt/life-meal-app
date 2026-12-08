@@ -34,9 +34,8 @@ function totalsMarkup(rows, average = false) {
 
 function resetMealEditor() {
   editingMeal = null;
-  for (const field of ['mealName','mealCalories','mealProtein','mealCost','mealKind','mealNote','mealPhoto']) $(field).value = '';
+  for (const field of ['mealName','mealCalories','mealProtein','mealCost','mealKind','mealNote']) $(field).value = '';
   $('calorieSource').value = '未確認';
-  $('mealPhotoStatus').textContent = '';
   $('addMeal').textContent = '記録';
   $('cancelMeal').classList.add('hidden');
 }
@@ -50,41 +49,16 @@ function editMeal(row) {
   const source = row.calorieSource || '未確認';
   if (![...$('calorieSource').options].some(option => option.value === source)) $('calorieSource').add(new Option(source,source));
   $('calorieSource').value = source;
-  $('mealPhoto').value = '';
-  $('mealPhotoStatus').textContent = row.mealPhoto ? '保存済みの写真があります。新しい写真を選ぶと差し替えます。' : '';
   $('addMeal').textContent = '変更を保存';
   $('cancelMeal').classList.remove('hidden');
   $('mealSaveStatus').textContent = '過去の食事を編集中';
   $('mealName').focus();
 }
-async function decodeMealPhoto(src) {
-  if (!validPhoto(src)) throw Error('写真の形式または容量が上限を超えています。');
-  const image = new Image();
-  image.src = src;
-  try { await image.decode(); }
-  catch { throw Error('写真を読み込めませんでした。JPEG・PNG・WebPの写真を選んでください。'); }
-}
-async function readNewMealPhoto(file) {
-  if (file.size > maxMealPhotoBytes) throw Error('写真は350 KB以下のJPEG・PNG・WebPを選んでください。');
-  const src = await new Promise((resolve,reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(Error('写真を読み出せませんでした。'));
-    reader.readAsDataURL(file);
-  });
-  await decodeMealPhoto(src);
-  return src;
-}
-
 function bindMealEditor() {
   $('cancelMeal').onclick = () => { resetMealEditor(); $('mealSaveStatus').textContent = ''; };
-  $('mealPhoto').onchange = () => {
-    $('mealPhotoStatus').textContent = $('mealPhoto').files[0]?.name || '';
-  };
-  $('addMeal').onclick = async () => {
+  $('addMeal').onclick = () => {
     const status = $('mealSaveStatus');
     const editing = editingMeal;
-    const file = $('mealPhoto').files[0];
     const date = $('mealDate').value || today(), type = $('mealType').value, name = $('mealName').value.trim();
     if (!name || !mealTimes.includes(type) || !$('mealDate').validity.valid) {
       status.textContent = '日付・食事区分・食べたものを確認してください。';
@@ -97,15 +71,13 @@ function bindMealEditor() {
       values[key] = optionalMealNumber(input.value);
     }
     const entry = {...editing, ...values, id:editing ? editing.id : id(), date, type, name,
-      calorieSource:values.calories === null ? editing?.calorieSource || '未確認' : $('calorieSource').value, mealKind:$('mealKind').value || null, mealNote:$('mealNote').value.trim(),
-      mealPhoto:editing?.mealPhoto ?? null};
+      calorieSource:values.calories === null ? editing?.calorieSource || '未確認' : $('calorieSource').value, mealKind:$('mealKind').value || null, mealNote:$('mealNote').value.trim()};
     if (!editing && db.meals.some(row => row.date === date && row.type === type && row.name === name && row.calories === entry.calories)) {
       status.textContent = '同じ日付・区分・食品・カロリーの記録があります。一覧から編集できます。';
       return;
     }
     $('addMeal').disabled = true;
     try {
-      if (file) entry.mealPhoto = await readNewMealPhoto(file);
       if (editing !== editingMeal || (editing && !db.meals.includes(editing))) throw Error('編集中に記録が変わりました。履歴を確認してください。');
       const meals = editing ? db.meals.map(row => row === editing ? entry : row) : [...db.meals,entry];
       let inventory = db.inventory;
@@ -167,7 +139,6 @@ function renderMealRecords(items, unit) {
         metrics.join(' ／ ') + ' ／ 根拠 ' + esc(row.calorieSource || '未確認') +
         (row.mealKind ? ' ／ ' + esc(row.mealKind) : '') + '</p>' +
         (row.mealNote ? '<p class="meal-note">' + esc(row.mealNote) + '</p>' : '') +
-        (validPhoto(row.mealPhoto) ? '<img class="meal-photo" loading="lazy" alt="食事写真" src="' + esc(row.mealPhoto) + '">' : '') +
         '<div class="row"><button data-meal-edit="' + items.indexOf(row) + '">編集</button>' +
         '<button class="danger" data-meal-delete="' + items.indexOf(row) + '">削除</button></div></div>';
     }).join('') + '</div>').join('') || '<p class="muted">この期間の食事記録はありません。</p>';

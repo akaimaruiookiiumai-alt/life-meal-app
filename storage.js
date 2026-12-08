@@ -1,13 +1,20 @@
 const mealCollections = ['plans', 'shopping', 'inventory', 'meals', 'purchases'];
 const bentoPrefix = 'life-suite-bento-cost-';
-const maxMealPhotoBytes = 350 * 1024;
+const maxLegacyMealPhotoBytes = 350 * 1024;
 const storageBudget = 4 * 1024 * 1024;
 let storageBlocked = false;
 let lastSavedMealState = null;
 
-function validPhoto(value) {
-  return typeof value === 'string' && value.length <= Math.ceil(maxMealPhotoBytes / 3) * 4 + 32 &&
+function validLegacyMealPhoto(value) {
+  return typeof value === 'string' && value.length <= Math.ceil(maxLegacyMealPhotoBytes / 3) * 4 + 32 &&
     /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+// Validate original attachments on restore and keep their bytes in the saved record.
+async function validateLegacyMealPhoto(src) {
+  const image = new Image();
+  image.src = src;
+  try { await image.decode(); }
+  catch { throw Error('バックアップの食事記録に破損した添付データがあります。'); }
 }
 function validateMealState(data, backup = false) {
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
@@ -21,7 +28,7 @@ function validateMealState(data, backup = false) {
     }
   }
   if (data.meals?.some(row => typeof row.name !== 'string' ||
-      (row.mealPhoto != null && !validPhoto(row.mealPhoto)))) {
+      (row.mealPhoto != null && !validLegacyMealPhoto(row.mealPhoto)))) {
     throw Error('食事記録または写真の形式が不正です。');
   }
 }
@@ -137,7 +144,7 @@ function bindMealBackup() {
       const incoming = JSON.parse(await file.text());
       validateMealState(incoming, true);
       for (const row of incoming.meals) {
-        if (row.mealPhoto) await decodeMealPhoto(row.mealPhoto);
+        if (row.mealPhoto) await validateLegacyMealPhoto(row.mealPhoto);
       }
       const extras = bentoKeys().filter(key => typeof incoming.bentoCostBackup?.[key] === 'string');
       const merge = mergeMealBackup(db, incoming);

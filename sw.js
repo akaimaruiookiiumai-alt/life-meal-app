@@ -1,13 +1,12 @@
-const cacheName = 'life-meal-v3.14-r2';
+const cacheName = 'life-meal-v3.14-r3';
 const scope = self.registration.scope;
-const assets = ['./','./app.js?v=3.14','./storage.js?v=3.14','./meal-records.js?v=3.14','./meal-records.css?v=3.14','./manifest.webmanifest?v=3.14','./app-icon.svg','./apple-touch-icon.png?v=2'];
+const assets = ['./','./app.js?v=3.14-r3','./storage.js?v=3.14-r3','./meal-records.js?v=3.14-r3','./meal-records.css?v=3.14-r3','./manifest.webmanifest?v=3.14-r3','./app-icon.svg','./apple-touch-icon.png?v=2'];
 const assetURLs = new Set(assets.map(path => new URL(path,scope).href));
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheName);
     await cache.addAll([...assetURLs].map(url => new Request(url, {cache:'reload'})));
-    // This cache revision uses the same versioned application assets.
     await self.skipWaiting();
   })());
 });
