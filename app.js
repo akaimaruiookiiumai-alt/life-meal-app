@@ -166,17 +166,8 @@ function updateToastPlanButton(){const date=$('toastDate').value,done=!!date&&db
 $('toastDate').addEventListener('change',updateToastPlanButton);
 $('addToastPlan').onclick=()=>{const date=$('toastDate').value;if(!date)return alert('日付を選んでください');if(db.plans.some(p=>p.date===date&&p.type==='朝食'&&!p.custom&&p.recipe===13)){updateToastPlanButton();return}db.plans.push({id:id(),date,type:'朝食',recipe:13});rebuildShopping();save();updateToastPlanButton();};
 $('addCustomPlan').onclick=()=>{let name=$('customPlanName').value.trim(),date=$('customPlanDate').value||today();if(!name)return alert('料理名を入力してください');let ingredients=$('customPlanIngredients').value.split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);db.plans.push({id:id(),date,type:$('customPlanType').value,custom:true,name,ingredients});$('customPlanName').value='';$('customPlanIngredients').value='';rebuildShopping();save()};
-$('addSundayBentoShopping').onclick=()=>{
- const date='2026-11-22',rows=new Map();
- [8,9,10,11,12].forEach(ri=>(recipeQuantities[ri]||[]).forEach(([name,qty,unit])=>{const key=name+'|'+unit;const x=rows.get(key)||{name,qty:0,unit};x.qty+=qty;rows.set(key,x)}));
- let added=0;
- for(const [key,x] of rows){
-  if(db.shopping.some(item=>item.source==='11/22弁当買い物予定'&&item.ingredientName===x.name&&item.unit===x.unit))continue;
-  const label=x.name+'（5食分 '+groceryDisplay(x.name,x.qty,x.unit)+'・11/22購入予定）';
-  db.shopping.push({id:id(),name:label,ingredientName:x.name,unit:x.unit,requiredQty:x.qty,source:'11/22弁当買い物予定',plannedDate:date,done:false,haveStock:false});added++;
- }
- save();$('sundayBentoShoppingStatus').textContent=added?'5食分の食材 '+added+'品目を買い物予定に追加しました。':'すでに登録済みです。重複追加していません。';
-};
+// Keep historical entries in storage and backups without including them in active shopping.
+const isActiveShoppingItem = item => item.source !== '11/22弁当買い物予定';
 $('addItem').onclick=()=>{let name=$('newItem').value.trim();if(!name)return;let packs=Number($('newPackCount').value),units=Number($('newUnits').value),priceText=$('newPrice').value,price=priceText===''?null:Number(priceText);if(!Number.isInteger(packs)||packs<1||!Number.isInteger(units)||units<1||price!==null&&(!Number.isFinite(price)||price<0))return alert('購入数・内容数・価格を確認してください');db.shopping.push({id:id(),name,done:false,source:'手入力',packs,unitsPerPack:units,packPrice:price});$('newItem').value='';$('newPackCount').value='1';$('newUnits').value='1';$('newPrice').value='';save()};
 $('importSevenReceipt').onclick=()=>{
  const receiptId='seven-sunagawa-2026-11-20-1624-496';
@@ -207,7 +198,7 @@ function parseDirectPurchaseItem(line){
   return {name,qty,stockQty,unit};
 }
 $('directPurchaseSave').onclick=()=>{const date=$('directPurchaseDate').value, time=$('directPurchaseTime').value,store=selectedDirectStore(),raw=$('directPurchaseAmount').value,amount=Number(raw),payment=$('directPurchasePayment').value,lines=$('directPurchaseItems').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!date||!store||store==='__manual__'||raw===''||!Number.isInteger(amount)||amount<0||!lines.length){alert('日付・店舗・税込合計・品目を入力してください。');return}const details=[];for(const line of lines){const detail=parseDirectPurchaseItem(line);if(!detail){alert('品目を「商品名、1本」または「商品名,購入数,在庫追加数,単位」で入力してください：'+line);return}details.push(detail)}const duplicate=db.purchases.some(p=>p.date===date&&storeKey(p.store)===storeKey(store)&&Number(p.amount)===amount&&String(p.time||'')===time);if(duplicate){$('directPurchaseStatus').textContent='同じ日付・時刻・店舗・金額の購入履歴がすでにあります。二重登録していません。';return}const inventoryText=details.map(d=>d.name+' 購入'+d.qty+d.unit+'／在庫追加'+d.stockQty+d.unit).join('\n');if(!confirm(date+' '+store+'\n税込'+amount+'円（'+payment+'）\n'+inventoryText+'\n\n購入履歴と在庫に登録しますか？'))return;const purchase={id:id(),date,time,store,amount,payment,category:'食料品',items:details.map(d=>d.name+' '+d.qty+d.unit),details};db.purchases.push(purchase);if($('directStoreSelect').value==='__manual__'&&$('rememberDirectStore').checked&&!savedStores().some(n=>storeKey(n)===storeKey(store)))db.savedStores=[...savedStores(),store];for(const d of details){if(!d.stockQty)continue;const existing=db.inventory.find(x=>x.name===d.name&&x.unit===d.unit);if(existing)existing.qty=Number((Number(existing.qty||0)+d.stockQty).toPrecision(15));else db.inventory.push({id:id(),name:d.name,qty:d.stockQty,unit:d.unit})}try{save();const stored=JSON.parse(localStorage.getItem(KEY)||'{}');if(!stored.purchases?.some(p=>p.id===purchase.id))throw Error('保存確認に失敗');$('directPurchaseStatus').textContent='購入履歴 '+amount+'円と在庫を登録しました。';$('rememberDirectStore').checked=false;$('directPurchaseItems').value='';$('directPurchaseAmount').value=''}catch(e){alert('保存の確認に失敗しました。データのバックアップを確認してください。')}};
-$('savePurchase').onclick=()=>{let items=db.shopping.filter(x=>x.done&&!x.haveStock),store=$('store').value.trim(),amount=Number($('spent').value);if(!items.length||!store||!$('spent').value||!Number.isFinite(amount)||amount<0)return alert('チェック済み商品、店舗、金額を入力してください');db.purchases.push({id:id(),date:today(),store,amount,items:items.map(x=>x.name),category:'食料品',details:items.map(x=>({name:x.name,packs:x.packs||1,unitsPerPack:x.unitsPerPack||1,packPrice:x.packPrice}))});items.forEach(x=>{let qty=(x.packs||1)*(x.unitsPerPack||1);let itemName=x.ingredientName||x.name.replace(/（必要 .*?）$/,'');let existing=db.inventory.find(y=>y.name===itemName&&y.unit==='食');if(existing){existing.qty+=qty;existing.unitPrice=x.packPrice==null?existing.unitPrice:x.packPrice==null?null:x.packPrice/(x.unitsPerPack||1)}else db.inventory.push({id:id(),name:itemName,qty,unit:'食',unitPrice:x.packPrice/(x.unitsPerPack||1)})});db.shopping=db.shopping.filter(x=>!x.done);rebuildShopping();$('store').value='';$('spent').value='';save();alert('購入履歴に保存しました')};
+$('savePurchase').onclick=()=>{let items=db.shopping.filter(x=>isActiveShoppingItem(x)&&x.done&&!x.haveStock),store=$('store').value.trim(),amount=Number($('spent').value);if(!items.length||!store||!$('spent').value||!Number.isFinite(amount)||amount<0)return alert('チェック済み商品、店舗、金額を入力してください');db.purchases.push({id:id(),date:today(),store,amount,items:items.map(x=>x.name),category:'食料品',details:items.map(x=>({name:x.name,packs:x.packs||1,unitsPerPack:x.unitsPerPack||1,packPrice:x.packPrice}))});items.forEach(x=>{let qty=(x.packs||1)*(x.unitsPerPack||1);let itemName=x.ingredientName||x.name.replace(/（必要 .*?）$/,'');let existing=db.inventory.find(y=>y.name===itemName&&y.unit==='食');if(existing){existing.qty+=qty;existing.unitPrice=x.packPrice==null?existing.unitPrice:x.packPrice==null?null:x.packPrice/(x.unitsPerPack||1)}else db.inventory.push({id:id(),name:itemName,qty,unit:'食',unitPrice:x.packPrice/(x.unitsPerPack||1)})});db.shopping=db.shopping.filter(x=>!isActiveShoppingItem(x)||!x.done);rebuildShopping();$('store').value='';$('spent').value='';save();alert('購入履歴に保存しました')};
 $('removeTestMiso').onclick=()=>{
  const matches=db.inventory.filter(x=>x.name==='インスタント味噌汁12食入り'&&x.unit==='食'&&Number(x.qty)===11);
  if(matches.length!==1){$('removeTestMisoStatus').textContent=matches.length===0?'該当するテスト在庫は見つかりません。変更はありません。':'該当する在庫が複数あるため、自動削除しません。';return}
@@ -252,7 +243,6 @@ function updateOneTimePanels(){
  const breakfast=db.meals.find(x=>x.date==='2026-11-20'&&x.type==='朝食'&&String(x.name||'').includes('照り焼きマヨネーズバーガー'));
  hide('correctBurgerCalories',!!breakfast&&Number(breakfast.calories)===279);
  hide('importNov20',['朝食','昼食'].every(type=>db.meals.some(x=>x.date==='2026-11-20'&&x.type===type&&String(x.name||'').includes(type==='朝食'?'照り焼きマヨネーズバーガー':'冷凍弁当'))));
- hide('addSundayBentoShopping',db.shopping.some(x=>x.source==='11/22弁当買い物予定'));
 }
 function historyDateKey(date) {
   return date.toISOString().slice(0, 10);
@@ -360,27 +350,24 @@ document.querySelectorAll('[data-recipe]').forEach(el=>el.onchange=()=>{let p=db
 document.querySelectorAll('[data-plan-eaten]').forEach(el=>el.onclick=()=>{const p=db.plans.find(x=>String(x.id)===el.dataset.planEaten);if(!p)return;const recipe=p.custom?{name:p.name}:recipes[p.recipe];if(!recipe)return;const name=recipe.name;if(db.meals.some(m=>m.linkedPlanId===p.id||(m.date===p.date&&m.type===p.type&&m.name===name))){alert('この献立はすでに食事記録に登録されています。');return}if(!confirm(p.date+'の'+p.type+'「'+name+'」を食事記録に登録しますか？（在庫・購入履歴は変更しません）'))return;const entry={id:id(),date:p.date,type:p.type,name,calories:p.recipe===13&&!p.custom?300:null,calorieSource:p.recipe===13&&!p.custom?'推定':'未確認',linkedPlanId:p.id};db.meals.push(entry);try{save();const stored=JSON.parse(localStorage.getItem(KEY)||'{}');if(!Array.isArray(stored.meals)||!stored.meals.some(m=>m.id===entry.id))throw Error('保存確認ができません');alert('食事記録に登録しました。')}catch(e){db.meals=db.meals.filter(m=>m.id!==entry.id);alert('保存を確認できませんでした。もう一度お試しください。')}});
 document.querySelectorAll('[data-plan-delete]').forEach(el=>el.onclick=()=>{if(!confirm('この献立を削除しますか？'))return;db.plans=db.plans.filter(p=>p.id!==el.dataset.planDelete);rebuildShopping();save()});
 // 表示専用の統合ビュー。保存済みの買い物・購入履歴は変更しない。
-const planKeys=new Set(db.shopping.filter(x=>x.source==='献立'&&x.ingredientName).map(x=>x.ingredientName+'|'+(x.unit||'')));
 const shoppingGroups=new Map();
-db.shopping.forEach(x=>{
- const isPlanned=x.source==='11/22弁当買い物予定',isPlan=x.source==='献立';
- const key=(isPlan||isPlanned)&&x.ingredientName?'ingredient:'+x.ingredientName+'|'+(x.unit||''):'single:'+x.id;
+db.shopping.filter(isActiveShoppingItem).forEach(x=>{
+ const key=x.source==='献立'&&x.ingredientName?'ingredient:'+x.ingredientName+'|'+(x.unit||''):'single:'+x.id;
  if(!shoppingGroups.has(key))shoppingGroups.set(key,[]);
  shoppingGroups.get(key).push(x);
 });
 const shoppingView=[...shoppingGroups.values()].map(items=>{
  const plan=items.find(x=>x.source==='献立');
- const sunday=items.find(x=>x.source==='11/22弁当買い物予定');
- const main=plan||sunday||items[0];
- const isIngredient=!!(plan||sunday);
- const qty=plan&&sunday?Math.max(Number(plan.requiredQty)||0,Number(sunday.requiredQty)||0):Number(main.requiredQty)||0;
+ const main=plan||items[0];
+ const isIngredient=!!plan;
+ const qty=Number(main.requiredQty)||0;
  const stockItems=isIngredient&&main.unit?foodStock(main.ingredientName).filter(x=>x.unit===main.unit):[];
  const stock=stockItems.reduce((n,x)=>n+Number(x.qty||0),0);
  const remaining=Math.max(0,qty-stock);
  const hasQty=isIngredient&&items.some(x=>x.requiredQty!=null);
  const label=isIngredient?main.ingredientName+'（'+(hasQty?'必要 '+qty+main.unit+' → 購入目安 '+purchaseSuggestion(main.ingredientName,remaining,main.unit)+(stockItems.length?'・登録在庫 '+stock+main.unit:'・在庫未確認'):'必要量未設定')+'）':main.name;
  const recipesUsing=isIngredient?db.plans.filter(p=>!p.custom&&(recipeQuantities[p.recipe]||[]).some(([name,,unit])=>name===main.ingredientName&&unit===main.unit)).map(p=>({date:p.date,name:recipes[p.recipe]?.name,qty:(recipeQuantities[p.recipe]||[]).find(([name,,unit])=>name===main.ingredientName&&unit===main.unit)?.[1]})):[];
- return {items,main,plan,sunday,isIngredient,label,recipesUsing,hasQty,remaining,stockItems};
+ return {items,main,plan,isIngredient,label,recipesUsing,hasQty,remaining,stockItems};
 });
 const hiddenSeasonings=shoppingView.filter(v=>v.isIngredient&&seasoningNames.has(v.main.ingredientName)&&v.items.some(t=>t.haveStock));
 const visibleShopping=shoppingView.filter(v=>!hiddenSeasonings.includes(v));
@@ -402,11 +389,11 @@ const estimateSummary='<div class="panel" style="background:#f3f8f3"><h3>買い�
 
 $('shopList').innerHTML=estimateSummary+(hiddenSeasonings.length?'<details class="panel"><summary>在庫ありで買わない調味料（'+hiddenSeasonings.length+'件）</summary><p class="note">チェックを外すと買い物リストに戻ります。残量の入力は不要です。</p>'+hiddenSeasonings.map(v=>'<div class="row item"><span class="wide">'+esc(v.main.ingredientName)+'</span><button data-restore-seasoning="'+shoppingView.indexOf(v)+'">買い物リストに戻す</button></div>').join('')+'</details>':'')+(visibleShopping.length?visibleShopping.map(v=>{
 const i=shoppingView.indexOf(v);
- const x=v.main,checked=v.items.some(t=>t.done),have=v.items.some(t=>t.haveStock),planned=!!v.sunday;
+ const x=v.main,checked=v.items.some(t=>t.done),have=v.items.some(t=>t.haveStock);
  const est=estimateRows[i];
  const estimateHtml=!have&&!checked?'<div class="note">概算価格（税込）：<input aria-label="概算価格（円）" type="number" min="0" step="1" inputmode="numeric" data-estimate="'+i+'" value="'+(est.price??'')+'" placeholder="未設定" style="width:110px;padding:6px"> 円'+(est.market?' ／ '+esc(est.market.basis):' ／ 購入単位・価格を入力')+'</div>':'';
- const breakdown=v.isIngredient?'<details><summary>使う献立と分量を見る</summary><div class="note">'+(v.recipesUsing.length?v.recipesUsing.map(p=>esc(p.date+' '+p.name+' '+p.qty+x.unit)).join('・'):'献立内訳なし（11/22の弁当5食分として登録）')+(planned?'<p>11/22（日）購入予定。お弁当5食分は献立と重複加算しません。</p>':'')+'</div></details>':'';
- return '<div class="row item"><label><input type="checkbox" data-group-check="'+i+'" '+(checked?'checked':'')+' '+(have?'disabled':'')+'>購入</label><span class="wide" style="'+(checked||have?'color:#889':'')+'">'+esc(v.label)+breakdown+estimateHtml+'</span><label><input type="checkbox" data-group-stock="'+i+'" '+(have?'checked':'')+'>在庫あり・買わない</label><span class="pill">'+(planned?'11/22購入予定':esc(x.source))+'</span>'+(x.packPrice!=null?'<span class="muted">'+(x.packs||1)+'パック・¥'+Number(x.packPrice).toFixed(0)+'</span>':'')+'<button class="danger" data-group-remove="'+i+'">削除</button></div>';
+ const breakdown=v.isIngredient?'<details><summary>使う献立と分量を見る</summary><div class="note">'+(v.recipesUsing.length?v.recipesUsing.map(p=>esc(p.date+' '+p.name+' '+p.qty+x.unit)).join('・'):'献立内訳なし')+'</div></details>':'';
+ return '<div class="row item"><label><input type="checkbox" data-group-check="'+i+'" '+(checked?'checked':'')+' '+(have?'disabled':'')+'>購入</label><span class="wide" style="'+(checked||have?'color:#889':'')+'">'+esc(v.label)+breakdown+estimateHtml+'</span><label><input type="checkbox" data-group-stock="'+i+'" '+(have?'checked':'')+'>在庫あり・買わない</label><span class="pill">'+esc(x.source)+'</span>'+(x.packPrice!=null?'<span class="muted">'+(x.packs||1)+'パック・¥'+Number(x.packPrice).toFixed(0)+'</span>':'')+'<button class="danger" data-group-remove="'+i+'">削除</button></div>';
 }).join(''):'<p class="muted">買う必要がある商品はありません。</p>');
 document.querySelectorAll('[data-estimate]').forEach(el=>el.onchange=()=>{const e=estimateRows[Number(el.dataset.estimate)];if(!e)return;if(el.value==='')delete db.estimateOverrides[e.key];else db.estimateOverrides[e.key]=Math.max(0,Number(el.value)||0);save()});
 document.querySelectorAll('[data-restore-seasoning]').forEach(el=>el.onclick=()=>{const v=shoppingView[Number(el.dataset.restoreSeasoning)];v.items.forEach(x=>x.haveStock=false);save()});
