@@ -169,18 +169,6 @@ $('addCustomPlan').onclick=()=>{let name=$('customPlanName').value.trim(),date=$
 // Keep historical entries in storage and backups without including them in active shopping.
 const isActiveShoppingItem = item => item.source !== '11/22弁当買い物予定';
 $('addItem').onclick=()=>{let name=$('newItem').value.trim();if(!name)return;let packs=Number($('newPackCount').value),units=Number($('newUnits').value),priceText=$('newPrice').value,price=priceText===''?null:Number(priceText);if(!Number.isInteger(packs)||packs<1||!Number.isInteger(units)||units<1||price!==null&&(!Number.isFinite(price)||price<0))return alert('購入数・内容数・価格を確認してください');db.shopping.push({id:id(),name,done:false,source:'手入力',packs,unitsPerPack:units,packPrice:price});$('newItem').value='';$('newPackCount').value='1';$('newUnits').value='1';$('newPrice').value='';save()};
-$('importSevenReceipt').onclick=()=>{
- const receiptId='seven-sunagawa-2026-11-20-1624-496';
- if(db.purchases.some(p=>p.id===receiptId||p.receiptId===receiptId)){$('sevenReceiptStatus').textContent='このレシートは登録済みです。二重登録していません。';return}
- if(!confirm('11月20日のレシート合計496円を購入履歴へ、卵10個と食パン6枚を在庫へ追加しますか？'))return;
- db.purchases.push({id:receiptId,receiptId,date:'2026-11-20',time:'16:24',store:'セブン‐イレブン砂川東1条店',amount:496,payment:'PayPay',category:'食料品',items:['こだわり新鮮たまご 10個','しっとり食パン 6枚','レジ袋 1枚'],details:[{name:'こだわり新鮮たまご',qty:10,unit:'個',priceExTax:338},{name:'しっとり食パン',qty:6,unit:'枚',priceExTax:118},{name:'レジ袋',qty:1,unit:'枚',priceExTax:4}]});
- for(const entry of [{name:'卵',qty:10,unit:'個',product:'セブン‐イレブン こだわり新鮮たまご'},{name:'食パン',qty:6,unit:'枚',product:'セブン‐イレブン しっとり食パン'}]){
-  const existing=db.inventory.find(x=>x.name===entry.name&&x.unit===entry.unit);
-  if(existing)existing.qty=Number(existing.qty||0)+entry.qty;
-  else db.inventory.push({id:id(),...entry});
- }
- save();$('sevenReceiptStatus').textContent='496円を購入履歴に、卵10個・食パン6枚を在庫に登録しました。';
-};
 $('fillNov21Receipt').onclick=()=>{$('directPurchaseDate').value='2026-11-21';$('directPurchaseTime').value='07:54';setDirectStore('セブン‐イレブン砂川東1条店');$('directPurchaseAmount').value='393';$('directPurchasePayment').value='PayPay';$('directPurchaseItems').value=['セブンプレミアム ルイボスティー 600ml,1,1,本','セブンプレミアム BLACK コーヒー無糖 375g,2,1,本'].join(String.fromCharCode(10));$('directPurchaseStatus').textContent='レシートの内容を入力しました。コーヒー1本は譲渡分として在庫に加えません。内容を確認して登録してください。'};
 function parseDirectPurchaseItem(line){
   const parts=line.split(/[,，、]/).map(part=>part.trim());
@@ -206,21 +194,6 @@ $('removeTestMiso').onclick=()=>{
  db.inventory=db.inventory.filter(x=>x.id!==matches[0].id);
  save();$('removeTestMisoStatus').textContent='テスト用の味噌汁11食を削除しました。20食の在庫はそのままです。';
 };
-$('importConfirmedStock').onclick=()=>{
- const entries=[
-  {name:'シュレッドチーズ',qty:300,unit:'g',product:'コープ とろけるゴーダ シュレッドチーズ',estimated:true},
-  {name:'ハーフベーコン',qty:10,unit:'枚',product:'伊藤ハム 朝のフレッシュ ハーフベーコン'},
-  {name:'インスタント味噌汁',qty:20,unit:'食',product:'マルコメ 料亭の味 24食入り'}
- ];
- if(!confirm('チーズ約300g・ハーフベーコン10枚・インスタント味噌汁20食を、現在の在庫数として登録しますか？'))return;
- entries.forEach(entry=>{
-  const matches=db.inventory.filter(x=>x.name===entry.name&&x.unit===entry.unit);
-  if(matches.length){Object.assign(matches[0],entry);const extra=new Set(matches.slice(1).map(x=>x.id));db.inventory=db.inventory.filter(x=>!extra.has(x.id))}
-  else db.inventory.push({id:id(),...entry});
- });
- save();$('confirmedStockStatus').textContent='3品の在庫を登録しました。もう一度押しても数量は増えません。';
-};
-$('setFrozenBentoStock').onclick=()=>{const name='冷凍弁当',unit='食';const matches=db.inventory.filter(x=>x.name===name&&x.unit===unit);if(!confirm('自宅の冷凍弁当の在庫を2食に設定しますか？（職場へ持参した1食は含みません）'))return;if(matches.length){matches[0].qty=2;const extras=new Set(matches.slice(1).map(x=>x.id));db.inventory=db.inventory.filter(x=>!extras.has(x.id))}else db.inventory.push({id:id(),name,qty:2,unit});save();$('frozenBentoStockStatus').textContent='自宅の冷凍弁当を2食として保存しました。';};
 $('addStock').onclick=()=>{let name=$('stockName').value.trim(),qty=Number($('stockQty').value),unit=$('stockUnit').value.trim();if(!name||!$('stockQty').value||!Number.isFinite(qty)||qty<0)return alert('食材名と正しい数量を入力してください');db.inventory.push({id:id(),name,qty,unit:unit||'個'});$('stockName').value='';$('stockQty').value='';$('stockUnit').value='';save()};
 $('correctBurgerCalories').onclick=()=>{
  const matches=db.meals.filter(x=>x.date==='2026-11-20'&&x.type==='朝食'&&String(x.name||'').includes('照り焼きマヨネーズバーガー'));
@@ -231,14 +204,10 @@ $('correctBurgerCalories').onclick=()=>{
  meal.calories=279;meal.calorieSource='商品パッケージ表示';save();$('correctBurgerStatus').textContent='朝食を279kcalに訂正しました。';
 };
 $('importNov20').onclick=()=>{const entries=[{id:'confirmed-2026-11-20-breakfast',date:'2026-11-20',type:'朝食',name:'照り焼きマヨネーズバーガー＋ブラックコーヒー375g（飲みきり）',calories:279,calorieSource:'商品パッケージ表示'},{id:'confirmed-2026-11-20-lunch',date:'2026-11-20',type:'昼食',name:'冷凍弁当（白米3合の1/5・皮付き鶏もも肉100g・卵1個・ブロッコリー1切れ）＋インスタント味噌汁1食',calories:610,calorieSource:'推定'}];const missing=entries.filter(x=>!db.meals.some(y=>y.id===x.id||y.date===x.date&&y.type===x.type&&(y.name===x.name||y.name.includes(x.type==='朝食'?'照り焼きマヨネーズバーガー':'冷凍弁当'))));if(!missing.length){$('importNov20Status').textContent='この2食はすでに登録されています。重複登録はしていません。';return}if(!confirm('11月20日の'+missing.length+'件を食事記録に追加しますか？（在庫・購入履歴は変更しません）'))return;db.meals.push(...missing);save();$('importNov20Status').textContent=missing.length+'件を登録しました。食事記録一覧をご確認ください。'};
-$('favoriteDate').value=today();$('addFavoriteBento').onclick=()=>{const date=$('favoriteDate').value,type=$('favoriteType').value,name='定番の冷凍弁当（白米3合の1/5・皮付き鶏もも肉100g・卵1個・ブロッコリー1切れ）';if(!date)return alert('日付を選んでください');const existing=db.meals.filter(x=>x.date===date&&x.type===type&&(x.name.includes('冷凍弁当')||x.name===name));if(existing.length){$('favoriteStatus').textContent='同じ日の'+type+'に冷凍弁当の記録があります。重複登録を防ぐため追加していません。';return}if(!confirm(date+'の'+type+'に冷凍弁当 約580 kcalを登録しますか？'))return;db.meals.push({id:id(),date,type,name,calories:580,calorieSource:'推定'});save();$('favoriteStatus').textContent=date+'の'+type+'に冷凍弁当を登録しました。'};
 $('saveBudget').onclick=()=>{db.budget=Math.max(0,Number($('budget').value)||0);save()};
 bindMealBackup();
 function updateOneTimePanels(){
  const hide=(buttonId,done)=>{const button=$(buttonId);if(button){const panel=button.closest('.panel');if(panel)panel.style.display=done?'none':''}};
- hide('importSevenReceipt',db.purchases.some(p=>p.id==='seven-sunagawa-2026-11-20-1624-496'||p.receiptId==='seven-sunagawa-2026-11-20-1624-496'||(p.date==='2026-11-20'&&Number(p.amount)===496&&String(p.store||'').includes('セブン')&&String((p.items||[]).join(' ')).includes('たまご'))));
- const stockNames=[['シュレッドチーズ','g'],['ハーフベーコン','枚'],['インスタント味噌汁','食']];
- hide('importConfirmedStock',stockNames.every(([name,unit])=>db.inventory.some(x=>x.name===name&&x.unit===unit)));
  hide('removeTestMiso',!db.inventory.some(x=>x.name==='インスタント味噌汁12食入り'&&x.unit==='食'&&Number(x.qty)===11));
  const breakfast=db.meals.find(x=>x.date==='2026-11-20'&&x.type==='朝食'&&String(x.name||'').includes('照り焼きマヨネーズバーガー'));
  hide('correctBurgerCalories',!!breakfast&&Number(breakfast.calories)===279);
