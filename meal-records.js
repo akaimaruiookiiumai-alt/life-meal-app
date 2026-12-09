@@ -22,10 +22,54 @@ function metricTotal(rows, key) {
   }
   return {total, count, days:days.size, missing:rows.length-count};
 }
-function totalsMarkup(rows, average = false) {
-  return mealMetrics.map(([key,label,unit]) => {
+// Calculate from individual records without changing storage or reading the DOM.
+function summarizeMealCosts(rows, referenceDay) {
+  const days = [...groupMeals(rows, mealDay)];
+  const summarize = groups => {
+    const points = groups.map(([day, entries]) => ({day, ...metricTotal(entries, 'mealCost')}));
+    const isComplete = point => point.day && point.day < referenceDay && !point.missing;
+    const complete = points.filter(isComplete);
+    const provisional = points.filter(point => !isComplete(point));
+    const total = metricTotal(groups.flatMap(([, entries]) => entries), 'mealCost');
+    return {...total, recordedDays:points.length, completeDays:complete.length,
+      excludedDays:provisional.length,
+      provisionalTotal:provisional.reduce((sum, point) => sum+point.total,0),
+      provisionalCount:provisional.reduce((sum, point) => sum+point.count,0),
+      average:complete.length ? complete.reduce((sum, point) => sum+point.total,0)/complete.length : null};
+  };
+  const byType = Object.fromEntries(mealTimes.map(type => [type, summarize(days
+    .map(([day, entries]) => [day, entries.filter(row => row.type === type)])
+    .filter(([, entries]) => entries.length))]));
+  return {byType, daily:summarize(days)};
+}
+
+function mealMetricLabel(point, unit, provisional = false) {
+  if (!point.count && !point.missing) return '記録なし';
+  if (!point.count) return '未入力';
+  return formatMealNumber(point.total) + unit + (provisional || point.missing ? '（暫定）' : '');
+}
+
+function mealCostCards(items, referenceDay) {
+  const {byType,daily} = summarizeMealCosts(items, referenceDay);
+  const averages = [...mealTimes.map(type => [type+'平均費用',byType[type]]),['1日平均食事費用',daily]];
+  const averageCards = averages.map(([label,point]) => {
+    const value = point.average !== null ? formatMealNumber(point.average)+'円' :
+      point.count ? '確定平均なし' : mealMetricLabel(point,'円');
+    const provisional = point.provisionalCount ?
+      '<small>入力済み分 '+formatMealNumber(point.provisionalTotal)+'円（暫定）'+'</small>' : '';
+    return '<div class="stat"><dt>'+label+'</dt><dd>'+value+'</dd><small>対象 '+point.completeDays+
+      '日・除外 '+point.excludedDays+'日・未入力 '+point.missing+'件</small>'+provisional+'</div>';
+  });
+  const totalCard = '<div class="stat"><dt>期間内食事費用合計</dt><dd>'+
+    mealMetricLabel(daily,'円',daily.excludedDays>0)+'</dd><small>入力済み '+daily.count+'件・未入力 '+daily.missing+'件</small></div>';
+  return '<dl class="meal-cost-cards">'+averageCards.join('')+totalCard+'</dl>'+
+    '<p class="note">平均の対象は、前日までの全登録品目に費用が入っている日です。当日以降と費用未入力を含む日は除外し、入力済み分を暫定で表示します。</p>';
+}
+
+function totalsMarkup(rows, average = false, provisionalCost = false) {
+  return mealMetrics.filter(([key]) => !average || key !== 'mealCost').map(([key,label,unit]) => {
     const {total,count,days,missing} = metricTotal(rows,key);
-    const sum = count ? formatMealNumber(total) + unit : '未入力';
+    const sum = mealMetricLabel({count,total,missing},unit,key === 'mealCost' && provisionalCost);
     return '<div class="stat">' + label + '<strong>' + sum + '</strong><small>' +
       (average && days ? '日平均 ' + formatMealNumber(total/days) + unit + ' ／ ' : '') +
       days + '日・' + count + '件 ／ 未入力 ' + missing + '件' + (count && missing ? '（暫定）' : '') + '</small></div>';
@@ -104,44 +148,46 @@ function groupMeals(rows, key) {
   }
   return groups;
 }
-function metricCharts(rows, unit) {
+function metricCharts(rows, unit, referenceDay) {
   const buckets = groupMeals(rows, row => mealDay(row).slice(0, unit === 'year' ? 7 : 10));
   return '<div class="meal-chart">' + mealMetrics.map(([key,label,suffix]) => {
-    const points = [...buckets].sort(([a],[b]) => a.localeCompare(b)).map(([day,items]) => [day,metricTotal(items,key)]);
+    const points = [...buckets].sort(([a],[b]) => a.localeCompare(b)).map(([day,items]) => [day,metricTotal(items,key),key === 'mealCost' && items.some(row => mealDay(row) >= referenceDay)]);
     const max = points.reduce((highest,[,point]) => Math.max(highest,point.total),1);
-    return '<div><h4>' + label + '</h4><ul>' + points.map(([day,point]) =>
+    return '<div><h4>' + label + '</h4><ul>' + points.map(([day,point,provisional]) =>
       '<li>' + esc(day) + '　' + (point.count ? formatMealNumber(point.total) + suffix +
-        (point.missing ? '（暫定）' : '') + '<meter aria-label="' + esc(day+' '+label) + '" min="0" max="' + max + '" value="' + point.total + '"></meter>' : '未入力') +
+        (provisional || point.missing ? '（暫定）' : '') + '<meter aria-label="' + esc(day+' '+label) + '" min="0" max="' + max + '" value="' + point.total + '"></meter>' : '未入力') +
       '</li>').join('') + '</ul></div>';
   }).join('') + '</div>';
 }
 function renderMealRecords(items, unit) {
-  const breakdown = mealTimes.map(type => {
-    const point = metricTotal(items.filter(row => row.type === type),'mealCost');
-    return type + ' ' + (point.count ? formatMealNumber(point.total/point.count) + '円' : '未入力') + '（' + point.count + '件・未入力 ' + point.missing + '件）';
-  });
+  const referenceDay = today();
   const kinds = [...mealKinds,'未分類'].map(kind => {
     const point = metricTotal(items.filter(row => (mealKinds.includes(row.mealKind) ? row.mealKind : '未分類') === kind),'mealCost');
     return kind + ' ' + (point.count ? formatMealNumber(point.total) + '円' : '未入力') + '（' + point.count + '件・未入力 ' + point.missing + '件）';
   });
-  $('mealPeriodStats').innerHTML = '<h3>期間の集計</h3><div class="stats">' + totalsMarkup(items,true) + '</div>' +
-    '<p class="note">食事区分別の平均　' + breakdown.join(' ／ ') + '</p><p class="note">食べ方別の費用　' + kinds.join(' ／ ') + '</p>' +
-    (items.length ? metricCharts(items,unit) : '');
+  $('mealPeriodStats').innerHTML = '<h3>期間の集計</h3>' + mealCostCards(items,referenceDay) + '<div class="stats">' + totalsMarkup(items,true) + '</div>' +
+    '<p class="note">食べ方別の費用　' + kinds.join(' ／ ') + '</p>' +
+    (items.length ? metricCharts(items,unit,referenceDay) : '');
   const list = $('mealList');
+  const typeOrder = type => mealTimes.includes(type) ? mealTimes.indexOf(type) : mealTimes.length;
+  const rowIndices = new Map(items.map((row,index) => [row,index]));
   list.innerHTML = [...groupMeals(items,mealDay)].map(([day,rows]) => '<div class="panel meal-day"><h3>' + esc(day) +
-    '</h3><div class="stats">' + totalsMarkup(rows) + '</div>' +
-    [...rows].sort((a,b) => mealTimes.indexOf(a.type)-mealTimes.indexOf(b.type)).map(row => {
+    '</h3><div class="stats">' + totalsMarkup(rows,false,day >= referenceDay) + '</div>' +
+    [...groupMeals(rows,row => row.type)].sort(([a],[b]) => typeOrder(a)-typeOrder(b)).map(([type,entries]) =>
+      '<div class="meal-group"><h4>' + esc(type || '区分未設定') + '</h4><p class="meal-subtotal">' +
+      mealMetrics.map(([key,label,unit]) => label+' '+mealMetricLabel(metricTotal(entries,key),unit,key === 'mealCost' && day >= referenceDay)).join(' ／ ') +
+      '</p>' + entries.map(row => {
       const metrics = mealMetrics.map(([key,label,suffix]) => {
         const value = optionalMealNumber(row[key]);
         return label + ' ' + (value === null ? '未入力' : formatMealNumber(value) + suffix);
       });
-      return '<div class="item"><strong>' + esc(row.type + '｜' + row.name) + '</strong><p class="note">' +
+      return '<div class="item"><strong>' + esc(row.name) + '</strong><p class="note">' +
         metrics.join(' ／ ') + ' ／ 根拠 ' + esc(row.calorieSource || '未確認') +
         (row.mealKind ? ' ／ ' + esc(row.mealKind) : '') + '</p>' +
         (row.mealNote ? '<p class="meal-note">' + esc(row.mealNote) + '</p>' : '') +
-        '<div class="row"><button data-meal-edit="' + items.indexOf(row) + '">編集</button>' +
-        '<button class="danger" data-meal-delete="' + items.indexOf(row) + '">削除</button></div></div>';
-    }).join('') + '</div>').join('') || '<p class="muted">この期間の食事記録はありません。</p>';
+        '<div class="row"><button data-meal-edit="' + rowIndices.get(row) + '">編集</button>' +
+        '<button class="danger" data-meal-delete="' + rowIndices.get(row) + '">削除</button></div></div>';
+    }).join('') + '</div>').join('') + '</div>').join('') || '<p class="muted">この期間の食事記録はありません。</p>';
   list.querySelectorAll('[data-meal-edit]').forEach(button => button.onclick = () => editMeal(items[button.dataset.mealEdit]));
   list.querySelectorAll('[data-meal-delete]').forEach(button => button.onclick = () => {
     const row = items[button.dataset.mealDelete];

@@ -1,4 +1,4 @@
-const APP_VERSION='3.14';
+const APP_VERSION='3.14.1';
 document.getElementById('checkUpdate').onclick=async()=>{const status=document.getElementById('updateStatus');status.textContent='最新版を確認しています…';try{const url=new URL('./index.html',location.href);url.searchParams.set('update',String(Date.now()));const response=await fetch(url.toString(),{cache:'no-store'});if(!response.ok)throw Error('通信エラー');const html=await response.text();const m=html.match(/生活管理システム[^<]*?v(\d+\.\d+(?:\.\d+)?)/);if(!m)throw Error('バージョン情報を確認できません');if(m[1]===APP_VERSION){if(html.includes('id="directPurchaseSave"')===document.documentElement.outerHTML.includes('id="directPurchaseSave"')){status.textContent='現在のバージョンは最新版です（v'+APP_VERSION+'）';return;}status.textContent='新しい機能を反映します';location.replace(url.toString());return;}status.textContent='v'+m[1]+'に更新します';location.replace(url.toString())}catch(e){status.textContent='更新確認に失敗しました：'+e.message}};
 const KEY='life-suite-meal-v1', today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
 const recipes=[
@@ -348,7 +348,7 @@ document.querySelectorAll('[data-stock]').forEach(el=>el.onchange=()=>{let x=db.
 document.querySelectorAll('[data-consume]').forEach(el=>el.onclick=()=>{let x=db.inventory.find(x=>x.id===el.dataset.consume);if(x&&x.qty>=1){x.qty-=1;save()}else alert('在庫がありません')});
 document.querySelectorAll('[data-stockdel]').forEach(el=>el.onclick=()=>{if(!confirm('この在庫を削除しますか？'))return;db.inventory=db.inventory.filter(x=>x.id!==el.dataset.stockdel);save()});
 const dayMeals = db.meals.filter(x => x.date === today());
-$('calorieSummary').innerHTML = '<div class="stat">今日の記録<strong>' + dayMeals.length + '件</strong></div>' + totalsMarkup(dayMeals);
+$('calorieSummary').innerHTML = '<div class="stat">今日の記録<strong>' + dayMeals.length + '件</strong></div>' + totalsMarkup(dayMeals,false,true);
 renderMealHistory();
 renderFoodBudget();
 renderPurchaseSpending();
