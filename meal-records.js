@@ -1,3 +1,94 @@
+function kindOptions() {
+  const list = db.mealKindOptions ?? mealKinds.map(name => ({name,hidden:false}));
+  return list.map(k => ({...k}));
+}
+
+function isManualKind() {
+  return $('mealKind').selectedOptions[0]?.dataset.manual === 'yes';
+}
+
+function renderKinds(selected) {
+  const select = $('mealKind');
+  const manual = selected === undefined && isManualKind();
+  const previous = selected ?? select.value;
+  const list = kindOptions();
+  select.replaceChildren(new Option('未入力',''));
+  for (const k of list) if (!k.hidden) select.add(new Option(k.name,k.name));
+  if (previous && previous === editingMeal?.mealKind && ![...select.options].some(o => o.value === previous)) {
+    select.add(new Option(previous+'（編集中）',previous));
+  }
+  const other = new Option('手入力','');
+  other.dataset.manual = 'yes';
+  select.add(other);
+  select.value = previous;
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+  if (manual) other.selected = true;
+  const toggle = () => $('manualKind').classList.toggle('hidden',!isManualKind());
+  select.onchange = () => { $('rememberKind').checked=false; toggle(); };
+  if (selected !== undefined) {
+    $('rememberKind').checked=false;
+    $('kindText').value='';
+  }
+  toggle();
+
+  const status = $('kindStatus');
+  function update(next,message) {
+    save({...db,mealKindOptions:next});
+    status.textContent=message;
+  }
+  function change(value,index) {
+    const name=value.trim();
+    if (!name || list.some((k,i) => i!==index && k.name===name)) {
+      status.textContent='空欄または登録済みです。別の名前を入力してください。';
+      return false;
+    }
+    const next=list.slice();
+    next[index]={...next[index],name,hidden:next[index]?.hidden ?? false};
+    update(next,name+' を保存しました。');
+    return true;
+  }
+  $('addKind').onclick=()=>{
+    const input=$('newKind');
+    if (change(input.value,list.length)) input.value='';
+  };
+  $('kindList').replaceChildren(...list.map((k,i)=>{
+    const row=document.createElement('div');
+    row.className='row';
+    const label=document.createElement('strong');
+    label.textContent=k.name+(k.hidden?'（非表示）':'');
+    row.append(label);
+    function action(title,handler) {
+      const button=document.createElement('button');
+      button.textContent=title;
+      button.onclick=handler;
+      row.append(button);
+    }
+    action('名称変更',()=>{
+      const name=prompt('新しい食べ方の名前',k.name);
+      if (name!==null) change(name,i);
+    });
+    action(k.hidden?'再表示':'非表示',()=>update(list.map(item=>item===k?{...k,hidden:!k.hidden}:item),'表示設定を変更しました。'));
+    action('削除',()=>{
+      if (confirm(k.name+' を候補から削除しますか？ 過去の記録は残ります。'))
+        update(list.filter(item=>item!==k),'候補から削除しました。');
+    });
+    return row;
+  }));
+}
+
+function kindCards(items,referenceDay) {
+  if (!items.length) return '';
+  const cards=[];
+  for (const [name,rows] of groupMeals(items,row=>row.mealKind || null)) {
+    const p=summarizeMealCosts(rows,referenceDay).daily;
+    cards.push('<div class="stat"><dt>'+esc(name ?? '未分類')+'</dt><dd>合計 '+
+      mealMetricLabel(p,'円',p.excludedDays>0)+'</dd><small>日平均 '+
+      (p.average===null?'確定平均なし':formatMealNumber(p.average)+'円')+
+      '</small><small>対象 '+p.completeDays+'日・除外 '+p.excludedDays+'日・未入力 '+p.missing+'件</small></div>');
+  }
+  return '<h3>食べ方別の費用</h3><p class="note">日平均は食べ方ごとに、前日までの費用がすべて確定した日で計算します。</p><dl class="meal-cost-cards">'+cards.join('')+'</dl>';
+}
+
 const mealTimes = ['朝食', '昼食', '夕食', '間食'];
 const mealKinds = ['自炊', '外食', '購入食品'];
 const mealMetrics = [['mealCost','食事費用','円'], ['calories','カロリー',' kcal'], ['protein','たんぱく質',' g']];
@@ -78,6 +169,7 @@ function totalsMarkup(rows, average = false, provisionalCost = false) {
 
 function resetMealEditor() {
   editingMeal = null;
+  renderKinds('');
   for (const field of ['mealName','mealCalories','mealProtein','mealCost','mealKind','mealNote']) $(field).value = '';
   $('calorieSource').value = '未確認';
   $('addMeal').textContent = '記録';
@@ -85,6 +177,7 @@ function resetMealEditor() {
 }
 function editMeal(row) {
   editingMeal = row;
+  renderKinds(row.mealKind || '');
   $('mealDate').value = mealDay(row);
   $('mealType').value = row.type;
   for (const [field,key] of [['mealName','name'],['mealCalories','calories'],['mealProtein','protein'],['mealCost','mealCost'],['mealKind','mealKind'],['mealNote','mealNote']]) {
@@ -114,8 +207,11 @@ function bindMealEditor() {
       if (!input.validity.valid) { status.textContent = '栄養・費用には0以上の数字を入力してください。'; input.reportValidity(); return; }
       values[key] = optionalMealNumber(input.value);
     }
+    const manual = isManualKind();
+    const kind = manual ? $('kindText').value.trim() : $('mealKind').value;
+    if (manual && !kind) { status.textContent='食べ方を入力してください。'; return; }
     const entry = {...editing, ...values, id:editing ? editing.id : id(), date, type, name,
-      calorieSource:values.calories === null ? editing?.calorieSource || '未確認' : $('calorieSource').value, mealKind:$('mealKind').value || null, mealNote:$('mealNote').value.trim()};
+      calorieSource:values.calories === null ? editing?.calorieSource || '未確認' : $('calorieSource').value, mealKind:kind || null, mealNote:$('mealNote').value.trim()};
     if (!editing && db.meals.some(row => row.date === date && row.type === type && row.name === name && row.calories === entry.calories)) {
       status.textContent = '同じ日付・区分・食品・カロリーの記録があります。一覧から編集できます。';
       return;
@@ -129,7 +225,15 @@ function bindMealEditor() {
       if (stock && confirm('同じ名前の在庫から1食分を減らしますか？')) {
         inventory = inventory.map(row => row === stock ? {...row,qty:row.qty-1} : row);
       }
-      save({...db,meals,inventory});
+      const next = {...db,meals,inventory};
+      if (manual && $('rememberKind').checked) {
+        const list = kindOptions();
+        const existing = list.find(k => k.name === kind);
+        if (existing) existing.hidden = false;
+        else list.push({name:kind,hidden:false});
+        next.mealKindOptions = list;
+      }
+      save(next);
       resetMealEditor();
       $('mealHistoryDate').value = date;
       $('mealHistoryDate').onchange();
@@ -161,12 +265,9 @@ function metricCharts(rows, unit, referenceDay) {
 }
 function renderMealRecords(items, unit) {
   const referenceDay = today();
-  const kinds = [...mealKinds,'未分類'].map(kind => {
-    const point = metricTotal(items.filter(row => (mealKinds.includes(row.mealKind) ? row.mealKind : '未分類') === kind),'mealCost');
-    return kind + ' ' + (point.count ? formatMealNumber(point.total) + '円' : '未入力') + '（' + point.count + '件・未入力 ' + point.missing + '件）';
-  });
+  const kinds = kindCards(items,referenceDay);
   $('mealPeriodStats').innerHTML = '<h3>期間の集計</h3>' + mealCostCards(items,referenceDay) + '<div class="stats">' + totalsMarkup(items,true) + '</div>' +
-    '<p class="note">食べ方別の費用　' + kinds.join(' ／ ') + '</p>' +
+    kinds +
     (items.length ? metricCharts(items,unit,referenceDay) : '');
   const list = $('mealList');
   const typeOrder = type => mealTimes.includes(type) ? mealTimes.indexOf(type) : mealTimes.length;

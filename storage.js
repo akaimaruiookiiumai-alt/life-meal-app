@@ -17,6 +17,12 @@ async function validateLegacyMealPhoto(src) {
   catch { throw Error('バックアップの食事記録に破損した添付データがあります。'); }
 }
 function validateMealState(data, backup = false) {
+  const kinds = data?.mealKindOptions;
+  if (kinds !== undefined && (!Array.isArray(kinds) ||
+      kinds.some(k => typeof k?.name !== 'string' || !k.name.trim() || typeof k.hidden !== 'boolean') ||
+      new Set(kinds.map(k => k.name)).size !== kinds.length)) {
+    throw Error('食べ方の候補の形式が不正です。');
+  }
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       (backup ? data.schemaVersion !== 1 : data.schemaVersion !== undefined && data.schemaVersion !== 1)) {
     throw Error('対応していない保存形式です。');

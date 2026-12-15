@@ -19,3 +19,11 @@
 .meal-subtotal { font-size: .9rem; font-weight: 600; }
 @media(max-width: 345px) { .meal-fields { grid-template-columns: minmax(0,1fr); } }
 @media(min-width: 720px) { .meal-cost-cards { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+
+#kindList .row{padding:12px 0;border-top:1px solid #d5e3db;flex-wrap:wrap}
+#kindList strong{flex:1 1 100%;overflow-wrap:anywhere}
+#manualKind label.kind-check{display:flex;align-items:center;gap:8px;margin-top:10px}
+#rememberKind{width:20px;height:20px;flex:none}
+#manualKind,#mealKind,#kindText,#newKind{min-width:0;max-width:100%}
+.meal-cost-cards .stat{overflow-wrap:anywhere;min-width:0}
+@media(max-width:480px){#settings .row>* ,#settings input{min-width:0;max-width:100%}#settings .row{flex-wrap:wrap}#settings label{overflow-wrap:anywhere}} #kindStatus{overflow-wrap:anywhere}

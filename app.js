@@ -1,4 +1,4 @@
-const APP_VERSION='3.14.1';
+const APP_VERSION='3.14.2';
 document.getElementById('checkUpdate').onclick=async()=>{const status=document.getElementById('updateStatus');status.textContent='最新版を確認しています…';try{const url=new URL('./index.html',location.href);url.searchParams.set('update',String(Date.now()));const response=await fetch(url.toString(),{cache:'no-store'});if(!response.ok)throw Error('通信エラー');const html=await response.text();const m=html.match(/生活管理システム[^<]*?v(\d+\.\d+(?:\.\d+)?)/);if(!m)throw Error('バージョン情報を確認できません');if(m[1]===APP_VERSION){if(html.includes('id="directPurchaseSave"')===document.documentElement.outerHTML.includes('id="directPurchaseSave"')){status.textContent='現在のバージョンは最新版です（v'+APP_VERSION+'）';return;}status.textContent='新しい機能を反映します';location.replace(url.toString());return;}status.textContent='v'+m[1]+'に更新します';location.replace(url.toString())}catch(e){status.textContent='更新確認に失敗しました：'+e.message}};
 const KEY='life-suite-meal-v1', today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
 const recipes=[
@@ -286,7 +286,7 @@ const renderPurchaseHistory = bindHistory('purchaseHistory', () => db.purchases,
   bindPurchaseClasses();
 });
 function render(){
- renderStores();
+ renderStores(); renderKinds();
 updateToastPlanButton();
 $('planList').innerHTML=db.plans.length?[...db.plans].sort((a,b)=>a.date.localeCompare(b.date)||({'朝食':0,'昼食':1,'夕食':2,'間食':3}[a.type]??9)-({'朝食':0,'昼食':1,'夕食':2,'間食':3}[b.type]??9)).map(p=>{let recipe=p.custom?{name:p.name,ingredients:p.ingredients||[]}:recipes[p.recipe];if(!recipe)return '';return `<div class="panel"><div class="row between"><div><span class="pill">${esc(p.date)}・${esc(p.type)}</span><h3>${esc(recipe.name)}</h3><div class="muted">${(p.custom?recipe.ingredients.map(esc):(recipeQuantities[p.recipe]||[]).map(([name,qty,unit])=>esc(name+' '+qty+unit))).join('・')||'食材の指定なし'}</div></div>${p.custom?'<span class="pill">手入力</span>':`<select data-recipe="${esc(p.id)}">${recipes.map((r,i)=>`<option value="${i}" ${i===p.recipe?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`}<button class="primary" data-plan-eaten="${esc(p.id)}" ${db.meals.some(m=>m.linkedPlanId===p.id||m.date===p.date&&m.type===p.type&&m.name===recipe.name)?'disabled':''}>${db.meals.some(m=>m.linkedPlanId===p.id||m.date===p.date&&m.type===p.type&&m.name===recipe.name)?'記録済み':'食べた・記録する'}</button><button class="danger" data-plan-delete="${esc(p.id)}">削除</button></div>${p.custom?'<p class="note">手入力の献立は調理手順が未登録です。</p>':`<details><summary>作り方を見る</summary><p class="note">1食分の目安。油・塩・こしょうなど基本調味料は適量。鶏肉・豚肉・ひき肉は中心まで十分に加熱してください。</p><ol>${(recipeSteps[p.recipe]||[]).map(step=>`<li>${esc(step)}</li>`).join('')}</ol></details>`}</div>`}).join(''):'<div class="panel muted">日数を指定して献立を提案するか、料理を直接追加してください。</div>';
 document.querySelectorAll('[data-recipe]').forEach(el=>el.onchange=()=>{let p=db.plans.find(x=>x.id===el.dataset.recipe);if(p){p.recipe=Number(el.value);rebuildShopping();save()}});
