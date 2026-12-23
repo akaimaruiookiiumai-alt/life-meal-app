@@ -1,6 +1,6 @@
-const cacheName = 'life-meal-v3.14.2';
+const cacheName = 'life-meal-v3.14.2-jpday1';
 const scope = self.registration.scope;
-const assets = ['./','./app.js?v=3.14.2','./storage.js?v=3.14.2','./meal-records.js?v=3.14.2','./meal-records.css?v=3.14.2','./manifest.webmanifest?v=3.14.2','./app-icon.svg','./apple-touch-icon.png?v=2'];
+const assets = ['./kurashi-date.js','./kurashi-date.css','./','./app.js?v=3.14.2','./storage.js?v=3.14.2','./meal-records.js?v=3.14.2','./meal-records.css?v=3.14.2','./manifest.webmanifest?v=3.14.2','./app-icon.svg','./apple-touch-icon.png?v=2'];
 const assetURLs = new Set(assets.map(path => new URL(path,scope).href));
 
 self.addEventListener('install', event => {

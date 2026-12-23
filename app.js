@@ -230,7 +230,7 @@ function renderPurchaseSpending(date = today()) {
   $('purchaseCount').textContent = db.purchases.length + '件';
   $('monthlyPurchaseTotal').textContent = yen(monthly);
   $('weeklyPurchaseTotal').textContent = yen(weekly);
-  const shortDate = value => Number(value.slice(5, 7)) + '/' + Number(value.slice(8, 10));
+  const shortDate = value => value;
   $('purchaseWeekRange').textContent = shortDate(first) + '〜' + shortDate(last);
   $('purchaseWeeklyBudget').textContent = yen(db.budget);
 }
